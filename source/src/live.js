@@ -1,7 +1,7 @@
 /* =====================================================================
    운영 연결 (C 안내형 여정 → 실제 사이트 formdot.github.io)
    - 주문은 운영 Firebase(Realtime Database)에 저장. 예전 사이트와 같은 형식이라 예전 주문도 그대로 보여요.
-   - 조회: 주문 코드(번호 4자리 + 영문) + 휴대폰 번호 (무료 방식 ①)
+   - 조회: 주문 코드(번호 4자리 + 영문) + 비밀번호 4자리 (이름·연락처는 받지 않음. 예전 주문은 휴대폰 번호)
    - 관리자: 이 사이트의 #/admin (첫 화면 '내 주문 조회' 3초 꾹 · 주소 뒤 #admin)
    ===================================================================== */
 (function(){
@@ -122,9 +122,9 @@ async function submit(d, files, progress){
     attachments.push({name, mime, bytes: file.size, start: idx, count: n, gz, kind}); idx += n;
   }
   progress("정보 저장 중…");
-  const lk = await lookupKey(no, d.contact, d.lkCode);
-  await D.set(D.ref(db, "orders/" + no), {lk, lkCode: d.lkCode, mat: d.mat || "", qty: d.qty || 1, no, type: d.type, name: d.name, total: d.total, contact: d.contact, test: false,
-    student: !!d.student, designFee: d.designFee || 0, printMin: d.printMin || 0, weightG: d.weightG || 0, consent: "개인정보 수집·이용 동의",
+  const lk = await lookupKey(no, d.pin, d.lkCode)     // 비밀번호는 저장하지 않고 이 값만 저장;
+  await D.set(D.ref(db, "orders/" + no), {lk, lkCode: d.lkCode, mat: d.mat || "", qty: d.qty || 1, no, type: d.type, name: d.name, total: d.total, test: false,
+    student: !!d.student, designFee: d.designFee || 0, printMin: d.printMin || 0, weightG: d.weightG || 0, consent: "개인정보 없는 자료 확인",
     sections: d.sections.map(([t, r]) => ({t, rows: r.map(([k, v]) => ({k, v: String(v)}))})), attachments, status: "new", createdAt: D.serverTimestamp()});
   try{ await D.set(D.ref(db, "lookup/" + lk), {status: "new", type: d.typeLabel, total: d.total, createdAt: D.serverTimestamp(), updatedAt: D.serverTimestamp()}); }
   catch(e){ console.warn("조회 정보 저장 실패 (보안규칙 lookup 게시 필요)", e); }
@@ -169,13 +169,13 @@ function toOrder(st, c){
   if (!isP && q.minutes != null) qrows.push(["예상 작업 시간", FD.fmtMin(q.minutes)], ["예상 디자인비 (추가 포함)", won(q.est || 0)], ["진행 방식", "의뢰 출력: 기본비 결제 → 디자인 → 추가비 결제 → 파일 전달 → 손님이 파일로 출력 주문"]);
   if (stu) qrows.push(["학생 할인", `${Math.round(S.studentRate * 100)}% (인증 영상 첨부)`]);
   sec.push(["견적", qrows]);
-  sec.push(["주문자", [["이름", c.name], ["연락처", c.phone], ...(c.memo ? [["요청 사항", c.memo]] : []), ["개인정보 수집·이용", "동의함"]]]);
+  if (c.memo) sec.push(["요청 사항", [["내용", c.memo]]]);
   const fee = q.total != null ? won(q.total) : "";
   const total = isG ? "단체 견적 · 확인 후 안내" : q.kind === "review" ? `확인 후 안내${fee ? ` (참고 ${fee})` : ""}`
     : isP ? fee + (stu ? " (학생가)" : "")
     : `디자인 기본비 ${fee}${stu ? " (학생가)" : ""} · 추가비 별도`;
   return {type: TYPE[st.svc], typeLabel: isP || isG ? svc.name : "의뢰 출력 · " + svc.name, name: isP ? st.model.name : isG ? `단체 ${st.values.qty}개 · ${(st.values.desc || "").slice(0, 24)}` : (st.values.title || (st.values.desc || "").slice(0, 30) || svc.name),
-    total, contact: c.phone, lkCode: makeCode(), student: !!stu, designFee: isP ? 0 : Math.round(q.before || 0),
+    total, pin: c.pin, lkCode: makeCode(), student: !!stu, designFee: isP ? 0 : Math.round(q.before || 0),
     printMin: isP ? Math.round(FD.lastPrintMin || 0) : 0, weightG: isP && q.g ? +q.g.toFixed(1) : 0, mat: isP ? st.opts.mat : "", qty: isP ? st.opts.qty : (+st.values.qty || 1), sections: sec};
 }
 // 출력 시간은 손님에게 안 보이지만 관리자 원가 계산에 필요해서 따로 기억
@@ -200,8 +200,8 @@ FD.finish = async (st, c, progress = () => {}) => {
   fetch("https://ntfy.sh/", {method: "POST", body: JSON.stringify({topic: NTFY_TOPIC, title: `FORMDOT 새 ${d.type === "file" ? "주문" : "의뢰"} ${fullCode(d.no, d.lkCode)}`,
     message: [d.typeLabel, d.total, d.student ? "🎓 학생 할인" : ""].filter(Boolean).join(" · "), tags: ["bell"], priority: 4, click: SITE_URL + "#admin"})}).catch(() => {});
   const o = {no: d.no, code: fullCode(d.no, d.lkCode), service: st.svc, title: d.name, status: "new", lkCode: d.lkCode, quote: {kind: st.quote.kind, total: st.quote.total ?? null},
-    totalText: d.total, createdAt: Date.now(), updatedAt: Date.now(), customer: {name: c.name, phone: ""}, log: []};
-  FD.store.put(o);       // 이 기기에만 남기는 사본 (완료 화면용, 연락처는 저장 안 함)
+    totalText: d.total, createdAt: Date.now(), updatedAt: Date.now(), customer: {name: "", phone: ""}, log: []};
+  FD.store.put(o);       // 이 기기에만 남기는 사본 (완료 화면용, 비밀번호는 저장 안 함)
   return o;
 };
 
@@ -213,41 +213,45 @@ FD.doneHTML = o => { const code = o.code || fullCode(o.no, o.lkCode), req = o.se
   <div class="lv-codes"><div><small>주문 코드</small><b>${esc(code)}</b></div>
     <div class="pay"><small>${review ? "결제 금액" : req ? "지금 결제 (디자인 기본비)" : "스마트스토어 결제 금액"}</small><b>${review ? "확인 후 안내" : esc(won(o.quote.total || 0))}</b></div></div>
   <button class="fd-btn" type="button" onclick="FD.copy('FORMDOT 주문 코드 ${esc(code)}')">코드 복사</button>
-  <p class="lv-note">이 코드 하나로 결제(스마트스토어 옵션)와 주문 조회를 해요. 캡처하거나 복사해 두세요. 판매자가 문자로도 보내 드려요.</p>
+  <p class="lv-note">결제할 때 옵션에 이 코드를 적어요. 진행 상황은 <b>이 코드 + 방금 정한 비밀번호 4자리</b>로 '주문 조회'에서 봐요. 문자는 보내지 않으니 꼭 캡처하거나 복사해 두세요.</p>
   ${FD.settings.smartstoreUrl && !review ? `<a class="fd-btn primary" href="${esc(FD.settings.smartstoreUrl)}" target="_blank" rel="noopener" style="margin-top:10px">스마트스토어에서 결제하기 →</a><p class="lv-note">수량 = 금액 ÷ 100 (예: ${won(o.quote.total || 0)} → ${Math.round((o.quote.total || 0) / 100)}개)</p>` : ""}
-  <ol class="fd-next">${review ? `<li>판매자가 내용을 확인해요</li><li>확정 금액을 문자로 알려 드려요</li><li>스마트스토어에서 결제하면 제작을 시작해요 — 옵션에 코드 <b>${esc(code)}</b></li>`
+  <ol class="fd-next">${review ? `<li>판매자가 내용을 확인해요</li><li>확정 금액이 <b>'주문 조회'</b> 화면에 나와요 — 가끔 들어와 확인해 주세요</li><li>스마트스토어에서 결제하면 제작을 시작해요 — 옵션에 코드 <b>${esc(code)}</b></li>`
     : req
     ? `<li>스마트스토어에서 <b>디자인 기본비 ${esc(won(o.quote.total || 0))}</b>을 결제해요 — 옵션에 코드 <b>${esc(code)}</b></li>
-       <li>디자인을 시작해요. 작업 시간이 기본 1시간을 넘으면 <b>추가 비용</b>을 문자로 알려 드리고, 결제하면 마무리해요</li>
-       <li>완성된 3D 파일을 보내 드려요</li>
+       <li>디자인을 시작해요. 작업 시간이 기본 1시간을 넘으면 <b>추가 비용</b>이 '주문 조회' 화면에 나오고, 결제하면 마무리해요</li>
+       <li>완성된 3D 파일을 받는 방법은 '주문 조회' 화면에 안내해 드려요</li>
        <li>출력이 필요하면 받은 파일로 홈에서 <b>'3D 파일이 있어요'</b> 또는 <b>⚡ 10초 주문</b>으로 출력을 주문해요</li>`
-    : `<li>스마트스토어에서 수량 <b>${Math.round((o.quote.total || 0) / 100)}개</b>(금액 ÷ 100)로 결제하고 <b>옵션</b>에 코드 <b>${esc(code)}</b>를 적어 주세요</li><li>결제가 확인되면 제작을 시작해요</li><li>완료되면 발송하고 문자로 알려 드려요</li>`}</ol>
+    : `<li>스마트스토어에서 수량 <b>${Math.round((o.quote.total || 0) / 100)}개</b>(금액 ÷ 100)로 결제하고 <b>옵션</b>에 코드 <b>${esc(code)}</b>를 적어 주세요</li><li>결제가 확인되면 제작을 시작해요</li><li>완료되면 발송하고 '주문 조회'가 <b>제작완료</b>로 바뀌어요</li>`}</ol>
   <div class="fd-done-sum">${esc(o.title || "")} · ${esc(o.totalText || "")}</div></div>`; };
 
-/* ---------- 주문 조회 (주문 코드 + 휴대폰 번호) ---------- */
+/* ---------- 주문 조회 (주문 코드 + 비밀번호 4자리 · 예전 주문은 휴대폰 번호) ---------- */
 const ST = [["new", "스마트스토어 결제 대기중", "스마트스토어에서 결제해 주세요. 옵션에 주문 코드를 적어 주시면 바로 확인해요."],
   ["checked", "결제완료 · 요구사항 확인중", "결제가 확인됐어요. 요청하신 내용을 꼼꼼히 확인하고 있어요."],
   ["making", "제작중", "지금 열심히 만들고 있어요."], ["done", "제작완료", "제작이 완료됐어요! 네이버쇼핑에서 배송 현황을 확인해 주세요. 출력 불량·배송 파손은 받은 날부터 7일 안에 사진과 함께 알려 주시면 1회 무료로 다시 만들어 드려요."]];
+const linkify = s => esc(s).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`).replace(/\n/g, "<br>");
 FD.mountLookup = el => {
   el.innerHTML = `<form class="fd-lk" novalidate>
     <div class="fd-field"><label class="fd-label" for="lkCd">주문 코드</label><input class="fd-in" id="lkCd" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: 4821-KTP" style="text-transform:uppercase;letter-spacing:.1em"></div>
-    <div class="fd-field"><label class="fd-label" for="lkPh">휴대폰 번호</label><input class="fd-in" id="lkPh" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" value="010-"></div>
+    <div class="fd-field"><label class="fd-label" for="lkPh">비밀번호 4자리</label><input class="fd-in" id="lkPh" type="text" inputmode="numeric" autocomplete="off" maxlength="13" placeholder="주문할 때 정한 숫자"><div class="fd-help" style="margin-top:6px">휴대폰 번호로 접수한 예전 주문은 휴대폰 번호를 넣어 주세요.</div></div>
     <button class="fd-btn primary" type="submit">조회하기</button><div class="fd-err" role="alert" hidden></div></form><div class="fd-lk-result"></div>`;
   const f = el.querySelector("form"), er = el.querySelector(".fd-err"), res = el.querySelector(".fd-lk-result"), btn = f.querySelector("button");
   const err = m => { er.textContent = m; er.hidden = !m; };
   f.onsubmit = async e => {
     e.preventDefault(); err(""); res.innerHTML = "";
     const [no, cd] = splitCode(el.querySelector("#lkCd").value), ph = el.querySelector("#lkPh").value;
-    if (!/^\d{4}$/.test(no) || cd.length < 3 || normContact(ph).length < 4) return err("주문 코드(예: 4821-KTP)와 휴대폰 번호를 넣어 주세요.");
+    if (!/^\d{4}$/.test(no) || cd.length < 3 || normContact(ph).length < 4) return err("주문 코드(예: 4821-KTP)와 비밀번호 4자리를 넣어 주세요.");
     btn.disabled = true; btn.textContent = "조회하는 중…";
     try{
       const {db, D} = await timeout(fb(), 8000);
       const v = (await timeout(D.get(D.ref(db, "lookup/" + await lookupKey(no, ph, cd))), 8000)).val();
-      if (!v) return err("주문을 찾을 수 없어요. 주문 코드와 휴대폰 번호를 다시 확인해 주세요. 코드를 잃어버렸다면 오픈채팅으로 알려 주세요.");
+      if (!v) return err("주문을 찾을 수 없어요. 주문 코드와 비밀번호를 다시 확인해 주세요. 잊어버렸다면 문의로 알려 주세요.");
       const idx = Math.max(0, ST.findIndex(s => s[0] === v.status)), when = v.updatedAt || v.createdAt;
+      const wait = idx === 0 && !v.due && /확인 후 안내/.test(v.total || ""), due = +v.due || (idx === 0 && !wait ? wonNum(v.total) : 0), store = FD.settings.smartstoreUrl;
+      const payBox = due ? `<div class="lk-pay"><small>지금 결제할 금액</small><b>${won(due)}</b><p>스마트스토어에서 수량 <b>${Math.ceil(due / 100)}개</b>(금액 ÷ 100)로 결제하고, 옵션에 <b>${esc(fullCode(no, cd))}</b>를 적어 주세요.</p>${store ? `<a class="fd-btn primary" href="${esc(store)}" target="_blank" rel="noopener">스마트스토어에서 결제하기 →</a>` : ""}</div>` : "";
+      const note = v.note ? `<div class="lk-note"><small>판매자 안내${v.noteAt ? " · " + new Date(v.noteAt).toLocaleDateString("ko-KR", {month: "long", day: "numeric"}) : ""}</small><p>${linkify(v.note)}</p></div>` : "";
       res.innerHTML = `<div class="fd-status"><div class="fd-st-head"><span class="fd-st-no">${esc(fullCode(no, cd))}</span><span class="fd-badge">${esc(v.type || "")}</span></div>
         <ol class="fd-steps" style="margin-top:14px">${ST.map((s, i) => `<li class="${i < idx ? "past" : i === idx ? "now" : ""}"><i></i><span>${s[1]}</span></li>`).join("")}</ol>
-        <p class="fd-st-desc">${ST[idx][2]}</p><div class="fd-st-meta">${v.total ? esc(v.total) + " · " : ""}${when ? "최근 변경 " + new Date(when).toLocaleString("ko-KR", {month: "long", day: "numeric", hour: "2-digit", minute: "2-digit"}) : ""}</div>
+        <p class="fd-st-desc">${wait ? "판매자가 내용을 확인하고 있어요. 금액이 정해지면 이 화면에 나와요. 아직 결제하지 않아도 돼요." : ST[idx][2]}</p>${payBox}${note}<div class="fd-st-meta">${v.total ? esc(v.total) + " · " : ""}${when ? "최근 변경 " + new Date(when).toLocaleString("ko-KR", {month: "long", day: "numeric", hour: "2-digit", minute: "2-digit"}) : ""}</div>
         <div style="margin-top:12px">${FD.kakao("문의하기")}</div></div>`;
     }catch(e2){ console.error(e2); err("지금은 조회할 수 없어요. 잠시 후 다시 시도해 주세요."); }
     finally{ btn.disabled = false; btn.textContent = "조회하기"; }
@@ -283,10 +287,13 @@ document.addEventListener("click", e => { const b = e.target.closest("[data-lk]"
   document.addEventListener("click", e => { if (fired && e.target.closest("a") === target){ e.preventDefault(); fired = false; } }, true);
   document.addEventListener("contextmenu", e => { if (isAdminKey(e.target.closest("a"))) e.preventDefault(); });
 }
-// 휴대폰 번호 자동 하이픈 (010-1234-5678)
+// 비밀번호 칸은 숫자만 · 조회 칸에 예전 휴대폰 번호를 넣으면 자동 하이픈 (010-1234-5678)
 document.addEventListener("input", e => {
-  const t = e.target; if (t.type !== "tel") return;
+  const t = e.target;
+  if (t.classList.contains("fd-pin")){ const v = t.value.replace(/\D/g, "").slice(0, 4); if (v !== t.value) t.value = v; return; }
+  if (t.id !== "lkPh") return;
   const d = t.value.replace(/\D/g, "").slice(0, 11);
+  if (d.length <= 4){ if (d !== t.value) t.value = d; return; }
   const f = d.length < 4 ? d : d.length < 8 ? `${d.slice(0, 3)}-${d.slice(3)}` : d.length < 11 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
   if (f !== t.value) t.value = f;
 });
@@ -306,7 +313,7 @@ const kb = b => b > 1048576 ? (b / 1048576).toFixed(1) + "MB" : Math.ceil((b || 
 const matLabel = k => { const it = FD.OPT_BY_ID.mat.list.find(x => x[0] === k); return it ? it[1] : k; };
 const matKeyOf = o => o.mat || (() => { const row = rowsOf(o).find(r => r.k === "재료"); const it = row && FD.OPT_BY_ID.mat.list.find(x => x[1] === String(row.v).trim()); return it ? it[0] : "PLA"; })();
 const phoneOf = o => String(o.contact || (rowsOf(o).find(r => r.k === "연락처") || {}).v || "").replace(/[^\d+]/g, "");
-const attachmentsOf = o => o.attachments ? valsOf(o.attachments) : [{name: o.name, start: 0, count: o.chunks || 1, gz: true, bytes: o.fileBytes || 0, kind: "model"}];
+const attachmentsOf = o => o.attachments ? valsOf(o.attachments) : (o.type || "file") !== "file" && !o.chunks ? [] : [{name: o.name, start: 0, count: o.chunks || 1, gz: true, bytes: o.fileBytes || 0, kind: "model"}];
 function costParts(mat, g, m){
   const S = FD.settings, perG = (S.filament[mat] || 18000) / 1000;
   const material = perG * g, machine = S.perMin * m, base = S.base, cost = material + machine + base;
@@ -321,7 +328,7 @@ function costHtml(mat, g, m, paid, design){
     <p class="ad-note">출력 원가 = 가격식에서 마진(×${FD.settings.margin})을 곱하기 전 금액.${design ? " 디자인비는 사장님 작업 시간 값이라 원가에 넣지 않았어요." : ""}</p></details>`;
 }
 const SMS_TPL = [
-  ["got", "접수 확인", o => `[FORMDOT] 주문 코드 ${codeOf(o)} 접수됐어요.\n진행 상황: ${SITE_URL} → 주문 조회 (코드 + 휴대폰 번호)`],
+  ["got", "접수 확인", o => `[FORMDOT] 주문 코드 ${codeOf(o)} 접수됐어요.\n진행 상황: ${SITE_URL} → 주문 조회 (주문 코드 + 휴대폰 번호)`],
   ["pay", "결제 안내", o => { const t0 = o.quote ? o.quote.total : o.total, n0 = Math.ceil(wonNum(t0) / 100), t = n0 ? t0 : "○○원", n = n0 || "○○"; return `[FORMDOT] ${codeOf(o)} 금액은 ${t}이에요. 스마트스토어 맞춤제작 결제 상품에서 수량 ${n}개(금액÷100)로 결제하고, 옵션에 주문 코드 ${codeOf(o)}를 적어 주세요.${FD.settings.smartstoreUrl ? "\n" + FD.settings.smartstoreUrl : ""}`; }],
   ["extra", "추가 비용 (의뢰)", o => `[FORMDOT] ${codeOf(o)} 디자인 작업이 길어져 추가 비용 ${o.quote ? o.quote.total : "○○원"}이 생겼어요. 스마트스토어에서 결제할 때 옵션에 ${codeOf(o)}-추가 라고 적어 주세요.`],
   ["file", "파일 전달 (의뢰)", o => `[FORMDOT] ${codeOf(o)} 완성된 3D 파일을 보내 드렸어요. 출력이 필요하면 ${SITE_URL} 에서 '3D 파일이 있어요' 또는 '10초 주문'으로 이 파일을 올려 주문해 주세요.`],
@@ -340,6 +347,25 @@ function smsHtml(o){
     <div class="ad-row"><a class="fd-btn primary sm sms-go" href="${esc(smsHref(ph, body))}">문자 앱 열기</a><button type="button" class="fd-btn sm" data-act="smsCopy">내용 복사</button></div>
     <p class="ad-note">휴대폰에서 누르면 문자 앱이 이 내용으로 열려요. 보내기만 누르면 돼요. (사장님 번호로 발송 · 무료)</p></details>`;
 }
+// 손님 연락처가 없으므로, 안내는 손님의 '주문 조회' 화면에 올려요
+const NOTE_TPL = [
+  ["확인 요청", o => `확인할 내용이 있어요. 주문 코드 ${codeOf(o)}와 함께 문의로 알려 주세요: `],
+  ["추가 비용", () => "디자인 작업이 길어져 추가 비용이 생겼어요. 위 금액을 결제해 주시면 마무리할게요."],
+  ["파일 전달", () => `3D 파일이 완성됐어요. 아래 링크에서 받아 주세요. 출력이 필요하면 첫 화면의 '⚡ 10초 주문'에 이 파일을 올려 주세요.\n(파일 링크)`],
+  ["일정 안내", () => "제작이 조금 늦어지고 있어요. ○월 ○일까지 보내 드릴게요."]
+];
+function noteHtml(o){
+  if (!o.lk) return "";
+  const no = esc(o.no);
+  return `<details class="ad-box note" data-no="${no}"${/확인 후 안내/.test(o.total || "") && !o.quote ? " open" : ""}><summary>📢 손님 조회 화면에 안내 올리기${o.due || o.note ? ' <span class="ad-note">올린 안내 있음</span>' : ""}</summary>
+    <label class="ad-lb">지금 결제할 금액 (원)<input class="fd-in" type="number" inputmode="numeric" min="0" step="100" data-n="due" value="${esc(o.due || "")}" placeholder="없으면 비워 두기"></label>
+    <div class="ad-tpl">${NOTE_TPL.map(([t], i) => `<button type="button" data-ntpl="${i}">${t}</button>`).join("")}</div>
+    <textarea class="fd-in" rows="3" maxlength="1000" data-n="note" placeholder="손님에게 보일 안내" aria-label="손님에게 보일 안내">${esc(o.note || "")}</textarea>
+    <div class="ad-row"><button type="button" class="fd-btn primary sm" data-act="note" data-no="${no}">조회 화면에 올리기</button></div>
+    <p class="ad-note">손님에게 알림은 가지 않아요. 손님이 주문 조회를 열면 보여요. 비우고 올리면 지워지고, 결제할 금액은 주문 단계를 바꾸면 사라져요. 급하면 스마트스토어 주문의 톡톡으로 알려 주세요.</p></details>`;
+}
+// 이미 낸 디자인 기본비를 빼고 지금 더 낼 돈
+const dueAfterQuote = (o, total) => Math.max(0, wonNum(total) - ((o.status || "new") === "new" ? 0 : /^디자인 기본비/.test(o.total || "") ? wonNum(o.total) : o.quote ? wonNum(o.quote.total) : 0));
 function calcHtml(o){
   const q = o.quote || {}, no = esc(o.no);
   return `<details class="ad-box"${q.total ? "" : " open"}><summary>🧮 견적 계산기 <span class="ad-note">실제 디자인 시간과 출력 결과를 넣으면 최종 금액</span></summary>
@@ -362,9 +388,9 @@ function priceGuideHtml(open){
       <li>무게·시간은 파일 모양과 재료·튼튼함·품질·서포트 설정으로 계산해요. 슬라이싱한 파일이면 파일 속 값을 그대로 써요</li></ul>
     <p class="ad-note">예) 30×30×25mm PLA, 4.7g·17분 → <b>${won(FD.c100(ex))}</b></p>
     <h4>✏️ 의뢰 출력</h4><ul><li>손님은 먼저 <b>디자인 기본비</b>만 결제: 손그림 ${won(S.design.sketch)} · 아이디어 ${won(S.design.idea)} · 모델 수정 ${won(S.design.modify)} · 전문 모델링 ${won(S.design.pro)}</li>
-      <li>기본 ${S.baseMin}분 포함, 넘으면 <b>${S.stepMin}분마다 ${won(S.stepFee)}</b> 추가 → 디자인 후 '견적 계산기'에 실제 시간을 넣고 추가 비용을 문자로 안내</li>
+      <li>기본 ${S.baseMin}분 포함, 넘으면 <b>${S.stepMin}분마다 ${won(S.stepFee)}</b> 추가 → 디자인 후 '견적 계산기'에 실제 시간을 넣고 저장하면 추가 비용이 손님 조회 화면에 나와요</li>
       <li>완성 파일을 보내면 손님이 그 파일로 '3D 파일이 있어요'에서 출력 주문 → 출력비는 위 자동 계산</li></ul>
-    <h4>🎓 학생 할인</h4><p>모든 금액에서 ${Math.round(S.studentRate * 100)}% 할인. 학생증이 보이는 5초 이상 영상으로 확인해요.</p></div></details>`;
+    <h4>🎓 학생 할인</h4><p>모든 금액에서 ${Math.round(S.studentRate * 100)}% 할인. 학생증 5초 이상 영상으로 확인해요 (이름·얼굴은 가리고 찍도록 안내).</p></div></details>`;
 }
 const EST_ITEMS = [["simple", "난이도: 단순"], ["normal", "난이도: 보통"], ["complex", "난이도: 복잡"], ["screw", "기능: 나사·볼트 구멍"], ["fit", "기능: 끼움·맞물림"], ["hinge", "기능: 힌지·움직이는 부분"],
   ["text", "기능: 글자·로고 각인"], ["multi", "기능: 여러 부품 조립"], ["exact", "기능: 치수 정확히"], ["part", "전문 모델링: 부품 1개 늘 때마다"], ["scale", "모델 수정: 크기 조정만"], ["hole", "모델 수정: 구멍·부분 추가/삭제"], ["shape", "모델 수정: 형태 일부 변경"]];
@@ -419,7 +445,7 @@ async function subscribeOrders(){
 function drawOrders(){
   const f = admin.filt;
   document.getElementById("adBody").innerHTML = `<div class="ad-kpis" id="adSum"></div>${priceGuideHtml(false)}
-    <div class="ad-tools"><input class="fd-in" type="search" id="adQ" placeholder="코드·이름·연락처·내용 검색" value="${esc(f.q)}">
+    <div class="ad-tools"><input class="fd-in" type="search" id="adQ" placeholder="주문 코드·내용 검색" value="${esc(f.q)}">
       <select class="fd-in" id="adType"><option value="all">모든 종류</option>${Object.entries(TYPE_LABEL).map(([k, t]) => `<option value="${k}"${f.type === k ? " selected" : ""}>${t}</option>`).join("")}</select></div>
     <div class="ad-seg" id="adSt">${[["all","전체"],["open","결제 대기·확인중"],["making","제작중"],["done","제작완료"],["test","테스트"]].map(([k, t]) => `<button data-v="${k}" class="${f.st === k ? "on" : ""}">${t}</button>`).join("")}</div>
     <p class="ad-note" id="adCount"></p><div id="adList"><p class="ad-note">불러오는 중…</p></div>`;
@@ -461,11 +487,12 @@ function cardHtml(o){
     <div class="ad-title">${esc(o.name || "")}</div>${who ? `<div class="ad-who">📞 ${who}</div>` : ""}
     <div class="ad-total">표시 금액 <b>${esc(o.total || "")}</b>${o.quote ? ` · 확정 <b>${esc(o.quote.total)}</b>` : ""}</div>
     ${o.printMin ? `<div class="ad-note">⏱ 예상 출력 ${FD.fmtMin(o.printMin)} · 예상 무게 ${o.weightG}g (관리자만 보여요)</div>` : ""}
-    ${type === "file" && (o.weightG || o.printMin) ? costHtml(matKeyOf(o), o.weightG || 0, o.printMin || 0, wonNum(o.total)) : ""}
+    ${type === "file" && (o.weightG || o.printMin) ? costHtml(matKeyOf(o), o.weightG || 0, o.printMin || 0, wonNum(o.quote ? o.quote.total : o.total)) : ""}
     ${type !== "file" && o.quote && (o.quote.g || o.quote.m) ? costHtml(o.quote.mat || "PLA", o.quote.g || 0, o.quote.m || 0, wonNum(o.quote.total), o.quote.design) : ""}
     <details class="ad-box"><summary>📄 주문 내용</summary>${body}</details>
     ${atts.length ? `<div class="ad-files">${atts.map((a, i) => a.deleted ? `<button class="fd-btn sm" disabled>${esc(a.name)} (삭제됨)</button>` : `<button class="fd-btn sm" data-act="dl" data-i="${i}" data-no="${no}">⬇ ${a.kind === "student" ? "🎓 " : ""}${esc(a.name)} (${kb(a.bytes)})</button>`).join("")}</div>` : ""}
     ${type !== "file" ? calcHtml(o) : ""}
+    ${noteHtml(o)}
     ${smsHtml(o)}
     <div class="ad-row"><select class="fd-in ad-status" data-no="${no}" aria-label="주문 단계">${STATUS.map(([v, l]) => `<option value="${v}"${v === st ? " selected" : ""}>${l}</option>`).join("")}</select>
       <button class="fd-btn sm danger" data-act="del" data-no="${no}">삭제</button></div></div>`;
@@ -494,7 +521,7 @@ document.addEventListener("change", async e => {
   const g = e.target.closest(".ad-calc"); if (g) return calcCompute(g.dataset.no);
   if (!e.target.classList.contains("ad-status")) return;
   const no = e.target.dataset.no, o = admin.orders[no], v = e.target.value;
-  try{ const {db, D} = await fb(); const up = {[`orders/${no}/status`]: v}; if (o && o.lk){ up[`lookup/${o.lk}/status`] = v; up[`lookup/${o.lk}/updatedAt`] = D.serverTimestamp(); }
+  try{ const {db, D} = await fb(); const up = {[`orders/${no}/status`]: v, [`orders/${no}/due`]: null}; if (o && o.lk){ up[`lookup/${o.lk}/due`] = null; up[`lookup/${o.lk}/status`] = v; up[`lookup/${o.lk}/updatedAt`] = D.serverTimestamp(); }
     await D.update(D.ref(db), up); FD.toast("단계를 바꿨어요: " + stLabel(v).replace(/^\S+ /, "")); }
   catch(err){ FD.toast("바꾸지 못했어요: " + (err.code || err.message)); }
 });
@@ -503,6 +530,8 @@ document.addEventListener("click", async e => {
   if (sm){ const o = admin.orders[sm.dataset.no], ta = sm.querySelector(".sms-body"), t = e.target.closest("[data-tpl]");
     if (t){ sm.querySelectorAll("[data-tpl]").forEach(x => x.classList.toggle("on", x === t)); ta.value = SMS_TPL.find(x => x[0] === t.dataset.tpl)[2](o); sm.querySelector(".sms-go").href = smsHref(phoneOf(o), ta.value); return; }
     if (e.target.closest('[data-act="smsCopy"]')) return FD.copy(ta.value); }
+  const nt = e.target.closest("[data-ntpl]");
+  if (nt){ const bx = nt.closest(".note"); bx.querySelector('[data-n="note"]').value = NOTE_TPL[+nt.dataset.ntpl][1](admin.orders[bx.dataset.no]); return; }
   const b = e.target.closest(".ad [data-act]"); if (!b) return;
   const no = b.dataset.no, o = admin.orders[no], act = b.dataset.act;
   try{
@@ -510,7 +539,13 @@ document.addEventListener("click", async e => {
     if (act === "dl"){ const a = attachmentsOf(o)[+b.dataset.i], label = b.textContent; b.disabled = true; b.textContent = "받는 중…";
       try{ const blob = await loadAttachment(no, a), url = URL.createObjectURL(blob), x = document.createElement("a"); x.href = url; x.download = `${no}_${a.name}`; x.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
       finally{ b.disabled = false; b.textContent = label; } }
-    else if (act === "quote"){ const r = calcCompute(no); await D.set(D.ref(db, `orders/${no}/quote`), r); if (o.lk) await D.update(D.ref(db, `lookup/${o.lk}`), {total: r.total, updatedAt: D.serverTimestamp()}); FD.toast("견적을 저장했어요"); }
+    else if (act === "quote"){ const r = calcCompute(no); const due = dueAfterQuote(o, r.total) || null, up = {[`orders/${no}/quote`]: r, [`orders/${no}/due`]: due};
+      if (o.lk) Object.assign(up, {[`lookup/${o.lk}/total`]: r.total, [`lookup/${o.lk}/due`]: due, [`lookup/${o.lk}/updatedAt`]: D.serverTimestamp()});
+      await D.update(D.ref(db), up); FD.toast(`견적을 저장했어요${o.lk ? (due ? ` · 조회 화면에 결제할 금액 ${won(due)}` : " · 더 받을 금액 없음") : ""}`); }
+    else if (act === "note"){ const bx = b.closest(".note"), due = Math.ceil(Math.max(0, +bx.querySelector('[data-n="due"]').value || 0) / 100) * 100 || null, note = bx.querySelector('[data-n="note"]').value.trim() || null;
+      const up = {[`orders/${no}/due`]: due, [`orders/${no}/note`]: note, [`lookup/${o.lk}/due`]: due, [`lookup/${o.lk}/note`]: note, [`lookup/${o.lk}/noteAt`]: note ? D.serverTimestamp() : null, [`lookup/${o.lk}/updatedAt`]: D.serverTimestamp()};
+      if (due && (o.status || "new") === "new"){ up[`orders/${no}/quote/total`] = won(due); up[`lookup/${o.lk}/total`] = won(due); }   // 결제 전이면 이 금액이 확정 금액
+      await D.update(D.ref(db), up); FD.toast(due || note ? "조회 화면에 올렸어요" : "조회 화면에서 지웠어요"); }
     else if (act === "quoteCopy"){ const r = calcCompute(no); FD.copy(`[FORMDOT] ${codeOf(o)} 견적 안내\n${r.text}\n합계 ${r.total}\n스마트스토어에서 결제할 때 옵션에 주문 코드 ${codeOf(o)}를 적어 주세요.`); }
     else if (act === "del"){ if (b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "한 번 더 누르면 삭제"; setTimeout(() => { b.dataset.sure = ""; b.textContent = "삭제"; }, 4000); return; }
       await D.update(D.ref(db), {[`orders/${no}`]: null, [`files/${no}`]: null, [`orderNos/${no}`]: null, ...(o.lk ? {[`lookup/${o.lk}`]: null} : {})}); FD.toast("삭제했어요"); }

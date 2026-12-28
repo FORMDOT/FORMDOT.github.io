@@ -237,8 +237,7 @@ FD.FLOWS = {
   ]
 };
 FD.CONTACT = [
-  {id: "name", label: "이름", type: "text", req: true, ph: "홍길동", auto: "name"},
-  {id: "phone", label: "휴대폰 번호", type: "tel", req: true, ph: "010-1234-5678", def: "010-", help: "주문 조회와 진행 안내 문자에 써요."},
+  {id: "pin", label: "주문 비밀번호 (숫자 4자리)", type: "pin", req: true, ph: "숫자 4자리", help: "주문 조회할 때 주문 코드와 함께 써요. 생일이나 전화번호 뒷자리는 피해 주세요."},
   {id: "memo", label: "요청 사항 (선택)", type: "textarea", ph: "받는 날짜 등"}
 ];
 
@@ -329,6 +328,7 @@ FD.fieldHTML = (f, p, val, etcVal) => {
   const id = fieldId(p, f.id), v = val ?? f.def ?? "";
   let c = "";
   if (f.type === "text" || f.type === "tel") c = `<input class="fd-in" id="${id}" type="${f.type}" ${f.type === "tel" ? 'inputmode="tel" autocomplete="tel"' : ""} ${f.auto ? `autocomplete="${f.auto}"` : ""} maxlength="200" placeholder="${esc(f.ph || "")}" value="${esc(v)}">`;
+  else if (f.type === "pin") c = `<input class="fd-in fd-pin" id="${id}" type="text" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="${esc(f.ph || "")}" value="${esc(v)}">`;
   else if (f.type === "textarea") c = `<textarea class="fd-in" id="${id}" maxlength="3000" rows="4" placeholder="${esc(f.ph || "")}">${esc(v)}</textarea>`;
   else if (f.type === "number") c = `<input class="fd-in fd-num" id="${id}" type="number" inputmode="numeric" min="${f.min}" max="${f.max}" value="${esc(v || f.def)}">`;
   else if (f.type === "select") c = `<select class="fd-in" id="${id}">${f.options.map(([k, t]) => `<option value="${k}"${k === (v || f.def) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
@@ -392,6 +392,7 @@ FD.validate = (root, fields, p) => {
     const x = v[f.id];
     if (f.req && (x == null || x === "" || (Array.isArray(x) && (f.type === "dims" ? !x.some(n => +n > 0) : !x.length)))) msg = f.type === "files" ? "파일을 하나 이상 올려 주세요." : f.type === "radio" ? "하나를 골라 주세요." : "꼭 적어 주세요.";
     else if (f.type === "tel" && x && !/^01[016789]-?\d{3,4}-?\d{4}$/.test(x.replace(/\s/g, ""))) msg = "휴대폰 번호 형식을 확인해 주세요. (예: 010-1234-5678)";
+    else if (f.type === "pin" && !/^\d{4}$/.test(x)) msg = "숫자 4자리로 정해 주세요.";
     else if (f.type === "dims" && x.some(n => n && (+n <= 0 || +n > FD.settings.maxSize))) msg = `한 변은 1~${FD.settings.maxSize}mm로 적어 주세요.`;
     else if (hasEtc(f) && (Array.isArray(x) ? x.includes("etc") : x === "etc") && !v[f.id + "_etc"]) msg = "기타 내용을 직접 적어 주세요.";
     if (msg){ fld.classList.add("bad"); const e = fld.querySelector(".fd-err"); e.textContent = msg; e.hidden = false; first = first || fld; }
@@ -410,7 +411,7 @@ FD.quoteHTML = (q, opt = {}) => {
     ${q.total != null && !(review && !q.lines.length) ? `<div class="fd-q-total">${review ? '<small>참고 금액</small> ' : ""}${won(q.total)}</div>` : `<div class="fd-q-total">확인 후 안내</div>`}
     ${q.g ? `<div class="fd-q-meta">예상 무게 ${q.g.toFixed(1)}g</div>` : ""}
     ${q.lines.length > 1 ? `<dl class="fd-q-lines">${q.lines.map(l => `<div><dt>${esc(l.label)}</dt><dd>${l.amount < 0 ? "−" + won(-l.amount) : won(l.amount)}</dd></div>`).join("")}</dl>` : ""}
-    ${review ? `<div class="fd-q-why"><b>담당자가 확인하는 이유</b>${q.reasons.map(r => `<p>${esc(r)}</p>`).join("")}<p class="fd-q-note">주문은 지금 접수돼요. 확인이 끝나면 확정 금액을 문자·사이트로 알려 드려요.</p></div>` : ""}
+    ${review ? `<div class="fd-q-why"><b>담당자가 확인하는 이유</b>${q.reasons.map(r => `<p>${esc(r)}</p>`).join("")}<p class="fd-q-note">주문은 지금 접수돼요. 확인이 끝나면 확정 금액이 '주문 조회' 화면에 나와요.</p></div>` : ""}
     ${q.notes.map(n => `<p class="fd-q-note">${esc(n)}</p>`).join("")}
     <p class="fd-q-note">${review ? "" : q.payNow ? "" : "예상 금액이에요. 실제 출력 조건 확인 후 달라질 수 있어요. "}결제는 네이버 스마트스토어에서 해요.</p></div>`;
 };
@@ -751,7 +752,7 @@ FD.videoSeconds = file => new Promise(res => {
   v.preload = "metadata"; v.muted = true; v.onloadedmetadata = () => fin(isFinite(v.duration) ? v.duration : null); v.onerror = () => fin(null); setTimeout(() => fin(null), 6000); v.src = url;
 });
 FD.studentHTML = p => `<div class="fd-stu"><label class="fd-switch"><input type="checkbox" id="${p}-stu"><span></span><b>학생이에요 · ${Math.round(FD.settings.studentRate * 100)}% 할인</b></label>
-  <div class="fd-stu-body" hidden><p class="fd-help">학생증이 보이게 ${FD.settings.studentMinSec}초 이상 찍은 영상을 올려 주세요. 판매자만 봐요.</p>
+  <div class="fd-stu-body" hidden><p class="fd-help">학생증을 ${FD.settings.studentMinSec}초 이상 찍은 영상을 올려 주세요. <b>얼굴 사진·이름·생년월일·학번·바코드는 손이나 종이로 가리고</b>, 학생증인 것만 보이면 돼요. 판매자만 봐요.</p>
   <label class="fd-drop sm" for="${p}-stuv">${FD.icon("upload")}<span><b>영상 올리기</b></span></label><input type="file" id="${p}-stuv" accept="video/*" hidden><div class="fd-stu-st" role="status"></div></div></div>`;
 FD.bindStudent = (p, onChange) => {
   const cb = document.getElementById(p + "-stu"), body = cb.closest(".fd-stu").querySelector(".fd-stu-body"), st = body.querySelector(".fd-stu-st"), inp = document.getElementById(p + "-stuv");
@@ -762,7 +763,8 @@ FD.bindStudent = (p, onChange) => {
     st.textContent = S.ok ? `확인됐어요${sec ? ` (${sec.toFixed(1)}초)` : ""} · 할인 적용` : `${sec.toFixed(1)}초예요. ${FD.settings.studentMinSec}초 이상 영상을 올려 주세요.`; st.className = "fd-stu-st " + (S.ok ? "ok" : "bad"); onChange(S.on && S.ok); };
   return S;
 };
-FD.consentHTML = p => `<label class="fd-consent"><input type="checkbox" id="${p}-consent"><span><b>[필수]</b> 개인정보 수집·이용 동의 <small>이름·휴대폰 번호·첨부 파일 / 주문 처리·안내 목적 / 주문 완료 후 1년 보관</small></span></label><div class="fd-err" id="${p}-consent-err" hidden>동의해야 주문할 수 있어요.</div>`;
+FD.consentHTML = p => `<label class="fd-consent"><input type="checkbox" id="${p}-consent"><span><b>[필수]</b> 올린 자료와 글에 얼굴·연락처·주소·학교처럼 <b>누군지 알 수 있는 정보</b>가 없어요 <small>이름·전화번호는 받지 않아요. 새길 글자에 이름이 꼭 필요하면 성을 빼고 적거나 별명으로 적어 주세요.</small></span></label><div class="fd-err" id="${p}-consent-err" hidden>확인하고 체크해 주세요.</div>
+  <p class="fd-minor">미성년자는 보호자와 상의하고 주문해 주세요. · <a href="#/privacy">개인정보 처리방침</a></p>`;
 FD.checkConsent = p => { const ok = document.getElementById(p + "-consent").checked; document.getElementById(p + "-consent-err").hidden = ok; return ok; };
 
 

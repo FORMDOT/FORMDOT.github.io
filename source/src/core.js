@@ -126,6 +126,7 @@ const engineFor = o => {
   else for (const k of ["strength","quality","support"]) Object.assign(v, FD.QUICK[k][o[k]] || {});
   return v;
 };
+const c100 = FD.c100 = n => Math.ceil(Math.round(n) / 100) * 100;   // 100원 단위 올림
 FD.printPrice = (mat, g, m) => {
   const S = FD.settings, perG = (S.filament[mat] || 18000) / 1000;
   return (perG * g + S.perMin * m + S.base) * S.margin;
@@ -157,8 +158,8 @@ FD.quotePrint = (model, o, student) => {
   if (g > S.review.maxGram) reasons.push(`예상 무게 ${Math.round(g)}g — 대형 출력이라 출력 방향·분할을 확인해요.`);
   if (o.color === "기타") reasons.push("기타 색상 — 가능한 색상을 확인한 뒤 안내해요.");
   if (!(g > 0)) reasons.push("무게를 계산하지 못했어요.");
-  const total = FD.printPrice(o.mat, g, min);
-  const final = student ? total * (1 - S.studentRate) : total;
+  const total = c100(FD.printPrice(o.mat, g, min));
+  const final = student ? c100(total * (1 - S.studentRate)) : total;
   const lines = [{label: `출력비 (${qty}개)`, amount: total}];
   if (student) lines.push({label: `학생 할인 ${Math.round(S.studentRate * 100)}%`, amount: final - total});
   return {kind: reasons.length ? "review" : "auto", g, total: final, before: total, lines, reasons, notes, qty};
@@ -192,12 +193,13 @@ FD.quoteDesign = (svc, v, student) => {
   if (min > S.review.maxDesignMin) reasons.push(`예상 작업 시간이 ${Math.round(min / 60)}시간을 넘어 일정·범위를 확인해요.`);
   // 의뢰 출력: 지금은 디자인 기본비(1시간 포함)만 결제 → 디자인 후 시간이 넘으면 추가 비용 → 완성 파일로 'STL 파일이 있어요' 출력 주문
   const fee = FD.designFee(svc, min), base = S.design[svc] || 0, k = student ? 1 - S.studentRate : 1;
-  const lines = [{label: `디자인 기본비 (${fmtMin(S.baseMin)} 포함)`, amount: base * k}];
-  if (fee > base) lines.push({label: `예상 추가 비용 (예상 작업 ${fmtMin(min)}, 나중에 결제)`, amount: (fee - base) * k});
+  const now = c100(base * k), est = Math.max(now, c100(fee * k));
+  const lines = [{label: `디자인 기본비 (${fmtMin(S.baseMin)} 포함)`, amount: now}];
+  if (est > now) lines.push({label: `예상 추가 비용 (예상 작업 ${fmtMin(min)}, 나중에 결제)`, amount: est - now});
   if (student) lines.push({label: `학생 할인 ${Math.round(S.studentRate * 100)}% 적용`, amount: 0});
-  notes.push(`디자인 시간이 ${fmtMin(S.baseMin)}을 넘으면 ${S.stepMin}분마다 ${won(S.stepFee * k)}의 추가 비용이 생길 수 있어요. 추가 비용은 디자인이 끝난 뒤 알려 드리고 따로 결제해요.`);
+  notes.push(`디자인 시간이 ${fmtMin(S.baseMin)}을 넘으면 ${S.stepMin}분마다 ${won(c100(S.stepFee * k))}의 추가 비용이 생길 수 있어요. 추가 비용은 디자인이 끝난 뒤 알려 드리고 따로 결제해요.`);
   notes.push("출력비는 여기 포함되지 않아요. 완성 파일을 보내 드리면 그 파일로 'STL 파일이 있어요'에서 출력을 주문해요.");
-  return {kind: reasons.length ? "review" : "auto", payNow: true, total: base * k, est: fee * k, before: base, minutes: min, lines, reasons, notes};
+  return {kind: reasons.length ? "review" : "auto", payNow: true, total: now, est, before: base, minutes: min, lines, reasons, notes};
 };
 function fmtMin(m){ const h = Math.floor(m / 60), r = m % 60; return h ? (r ? `${h}시간 ${r}분` : `${h}시간`) : `${r}분`; }
 FD.fmtMin = fmtMin;

@@ -346,12 +346,12 @@ function calcHtml(o){
 function priceGuideHtml(open){
   const S = FD.settings, pla = S.filament.PLA || 18000, ex = (pla / 1000 * 4.7 + S.perMin * 17 + S.base) * S.margin;
   return `<details class="ad-box"${open ? " open" : ""}><summary>💡 가격 계산 방법</summary><div class="ad-guide">
-    <h4>📦 3D 파일 출력 (자동)</h4><p class="ad-f">출력비 = (재료비 + 기계 사용료 + 기본비) × ${S.margin}</p>
+    <h4>📦 3D 파일 출력 (자동)</h4><p class="ad-f">출력비 = (재료비 + 기계 사용료 + 기본비) × ${S.margin} → 100원 단위 올림</p>
     <ul><li><b>재료비</b> = 필라멘트 1kg 가격 ÷ 1000 × 예상 무게(g) — PLA ${won(pla)}/kg이면 1g ${(pla / 1000).toFixed(1)}원</li>
       <li><b>기계 사용료</b> = 예상 출력 시간(분) × ${S.perMin}원</li><li><b>기본비</b> = ${won(S.base)} (준비·포장)</li>
       <li><b>× ${S.margin}</b> = 마진. 이걸 곱하기 전 금액이 '출력 원가'예요</li>
       <li>무게·시간은 파일 모양과 재료·튼튼함·품질·서포트 설정으로 계산해요. 슬라이싱한 파일이면 파일 속 값을 그대로 써요</li></ul>
-    <p class="ad-note">예) 30×30×25mm PLA, 4.7g·17분 → <b>${won(ex)}</b></p>
+    <p class="ad-note">예) 30×30×25mm PLA, 4.7g·17분 → <b>${won(FD.c100(ex))}</b></p>
     <h4>✏️ 의뢰 출력</h4><ul><li>손님은 먼저 <b>디자인 기본비</b>만 결제: 손그림 ${won(S.design.sketch)} · 아이디어 ${won(S.design.idea)} · 모델 수정 ${won(S.design.modify)} · 전문 모델링 ${won(S.design.pro)}</li>
       <li>기본 ${S.baseMin}분 포함, 넘으면 <b>${S.stepMin}분마다 ${won(S.stepFee)}</b> 추가 → 디자인 후 '견적 계산기'에 실제 시간을 넣고 추가 비용을 문자로 안내</li>
       <li>완성 파일을 보내면 손님이 그 파일로 '3D 파일이 있어요'에서 출력 주문 → 출력비는 위 자동 계산</li></ul>
@@ -465,7 +465,7 @@ function calcCompute(no){
   const box = document.querySelector(`.ad-calc[data-no="${no}"]`); if (!box) return null;
   const v = c => box.querySelector(`[data-c="${c}"]`), o = admin.orders[no], S = FD.settings;
   const dmin = Math.max(0, +v("dmin").value || 0), g = Math.max(0, +v("g").value || 0), m = Math.max(0, +v("m").value || 0), mat = v("mat").value, stu = v("stu").checked;
-  const design = FD.designFee(o.type, dmin), print = (g || m) ? FD.printPrice(mat, g, m) : 0, sub = design + print, final = stu ? sub * (1 - S.studentRate) : sub;
+  const design = FD.designFee(o.type, dmin), print = (g || m) ? FD.c100(FD.printPrice(mat, g, m)) : 0, sub = design + print, final = FD.c100(stu ? sub * (1 - S.studentRate) : sub);
   const text = `디자인비 ${won(design)} (${dmin}분) + 출력비 ${won(print)} (${matLabel(mat)} ${g}g · ${m}분)` + (stu ? ` − 학생 할인 ${Math.round(S.studentRate * 100)}%` : "");
   const pc = (g || m) ? costParts(mat, g, m).cost : 0;
   document.getElementById("calc-" + no).innerHTML = `${esc(text)}<br><b class="ad-big">합계 ${won(final)}</b>` + (pc ? `<div class="ad-note">출력 원가 ${won(pc)} · 남는 돈 ${won(final - pc)}</div>` : "");

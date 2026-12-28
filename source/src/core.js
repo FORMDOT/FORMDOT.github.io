@@ -60,7 +60,7 @@ FD.ICON = {
 };
 FD.icon = (k, cls = "") => `<span class="fd-ic ${cls}">${FD.ICON[k] || ""}</span>`;
 FD.LOGO = '<svg class="fd-logo-sym" viewBox="372 318 516 528" role="img" aria-label="FORMDOT"><defs><linearGradient id="fdTopG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1A8CFF"/><stop offset="1" stop-color="#0A4DFF"/></linearGradient></defs><polygon points="628,340 820,437 628,535 434,437" fill="url(#fdTopG)" stroke="url(#fdTopG)" stroke-width="18" stroke-linejoin="round"/><g transform="matrix(1,0.5,0,1,382,467)" fill="currentColor"><rect width="60" height="250" rx="16"/><rect width="230" height="62" rx="14"/><rect x="40" y="114" width="190" height="62" rx="12"/></g><g transform="matrix(1,-0.5,0,1,640,582)"><path fill="#0B6BFF" fill-rule="evenodd" d="M14,0H221Q235,0 235,14V178Q235,250 163,250H14Q0,250 0,236V14Q0,0 14,0ZM63,68H164Q170,68 170,74V148Q170,188 130,188H63Q57,188 57,182V74Q57,68 63,68Z"/></g></svg>';
-FD.WORD = '<svg class="fd-logo-word" viewBox="-7 -7 914 114" role="img" aria-label="FORMDOT"><g fill="none" stroke="currentColor" stroke-width="25" stroke-linejoin="round"><path d="M10,92V10H88M10,50H76"/><rect x="120" y="10" width="102" height="80" rx="40"/><path d="M260,92V10H314Q347,10 347,35Q347,60 314,60H260M308,60L348,92"/><path d="M385,92V10L440,62L495,10V92"/><path d="M535,10H585Q630,10 630,50Q630,90 585,90H535Z"/><path d="M736,10H708A40,40 0 0 0 708,90H736A40,40 0 0 0 736,10Z" pathLength="100" stroke-dasharray="0 46 50 4" stroke-linejoin="miter"/><path d="M800,10H900M850,10V92"/></g><path d="M736,10H708A40,40 0 0 0 708,90H736A40,40 0 0 0 736,10Z" pathLength="100" fill="none" stroke="#1A6DFF" stroke-width="25" stroke-dasharray="42 58"/></svg>';
+FD.WORD = '<span class="fd-logo-word" aria-label="FORMDOT">FORMDOT<i>.</i></span>';
 FD.logo = (cls = "") => `<span class="fd-logo ${cls}">${FD.LOGO}${FD.WORD}</span>`;
 
 /* ---------------- 출력 옵션 (빠른 설정 → 엔진 값) — 운영 사이트와 같은 표 ---------------- */
@@ -156,7 +156,6 @@ FD.quotePrint = (model, o, student) => {
   }
   if (qty > S.review.maxQty) reasons.push(`수량 ${qty}개 — 대량 주문은 일정과 단가를 따로 확인해요.`);
   if (g > S.review.maxGram) reasons.push(`예상 무게 ${Math.round(g)}g — 대형 출력이라 출력 방향·분할을 확인해요.`);
-  if (o.color === "기타") reasons.push("기타 색상 — 가능한 색상을 확인한 뒤 안내해요.");
   if (!(g > 0)) reasons.push("무게를 계산하지 못했어요.");
   const total = c100(FD.printPrice(o.mat, g, min));
   const final = student ? c100(total * (1 - S.studentRate)) : total;

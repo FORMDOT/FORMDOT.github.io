@@ -21,6 +21,8 @@ const SITE_URL = location.origin + location.pathname.replace(/index\.html$/, "")
 const KAKAO = "https://open.kakao.com/o/s85siVVi";
 const MAX_FILE_MB = 50;
 FD.DEMO = false; FD.LIVE = true;
+FD.kakao = () => `<a class="fd-btn kakao" href="${FD.esc(FD.settings.kakaoUrl)}" target="_blank" rel="noopener">${FD.icon("chat")}<span>카카오톡 오픈채팅</span></a>`
+  + (FD.settings.talkUrl ? `<a class="fd-btn talk" href="${FD.esc(FD.settings.talkUrl)}" target="_blank" rel="noopener"><b class="tt">N</b><span>네이버 톡톡</span></a>` : "");
 const {esc, won} = FD;
 
 // 사장님 폰 알림 링크(#admin) → 관리자 화면
@@ -54,6 +56,8 @@ function applySettings(st){
   FD.FEATURES.forEach(f => { if (f[0] !== "etc") f[2] = num(est[f[0]], f[2]); });
   FD.MOD_SCOPE.forEach(m => { if (m[2] != null) m[2] = num(est[m[0]], m[2]); });
   FD.PART_MIN = num(est.part, 30);
+  const ct = st.contact || {};
+  if (ct.kakao) S.kakaoUrl = ct.kakao; S.talkUrl = ct.talk || ""; S.smartstoreUrl = ct.store || "";
 }
 const DEFAULTS = JSON.parse(JSON.stringify({S: FD.settings, cx: FD.COMPLEXITY, ft: FD.FEATURES, ms: FD.MOD_SCOPE}));
 FD.ready = (async () => {
@@ -128,7 +132,7 @@ async function submit(d, files, progress){
 }
 
 /* ---------- 주문 내용 → 관리자 형식 ---------- */
-const TYPE = {print: "file", sketch: "sketch", idea: "idea", modify: "modify", pro: "pro"};
+const TYPE = {print: "file", sketch: "sketch", idea: "idea", modify: "modify", pro: "pro", group: "group"};
 const optName = (f, v) => { const o = (f.options || []).find(x => x[0] === v); return o ? o[1] : v; };
 const fieldText = (f, v) => {
   if (v == null || v === "" || (Array.isArray(v) && !v.length)) return "";
@@ -140,7 +144,7 @@ const fieldText = (f, v) => {
 };
 const withEtc = (f, v, etc) => { const t = fieldText(f, v); return etc && (Array.isArray(v) ? v.includes("etc") : v === "etc") ? `${t} (${etc})` : t; };
 function toOrder(st, c){
-  const q = st.quote, S = FD.settings, isP = st.svc === "print", stu = st.student, svc = FD.svc(st.svc);
+  const q = st.quote, S = FD.settings, isP = st.svc === "print", isG = st.svc === "group", stu = st.student, svc = FD.svc(st.svc) || {name: "단체 제작"};
   const rows = [], sec = [];
   if (isP){
     const m = st.model, o = st.opts, mat = FD.OPT_BY_ID.mat.list.find(x => x[0] === o.mat);
@@ -152,6 +156,10 @@ function toOrder(st, c){
     else set.push(["튼튼함", FD.QUICK_LABEL.strength[o.strength]], ["품질", FD.QUICK_LABEL.quality[o.quality]], ["서포트", FD.QUICK_LABEL.support[o.support]]);
     set.push(["수량", o.qty + "개"]);
     sec.push(["출력 설정", set]);
+    if (FD.checkRows) sec.push(["파일 검사 리포트", FD.checkRows(m)]);
+  } else if (isG){
+    for (const f of FD.GROUP_FIELDS){ const t = withEtc(f, st.values[f.id], st.values[f.id + "_etc"]); if (t) rows.push([f.label.replace(/ \(.*\)$/, ""), t]); }
+    sec.push(["단체 제작", rows]);
   } else {
     for (const step of FD.FLOWS[st.svc]) for (const f of step.fields){ const t = withEtc(f, st.values[f.id], st.values[f.id + "_etc"]); if (t) rows.push([f.label, t]); }
     sec.push(["의뢰 내용", rows]);
@@ -163,10 +171,10 @@ function toOrder(st, c){
   sec.push(["견적", qrows]);
   sec.push(["주문자", [["이름", c.name], ["연락처", c.phone], ...(c.memo ? [["요청 사항", c.memo]] : []), ["개인정보 수집·이용", "동의함"]]]);
   const fee = q.total != null ? won(q.total) : "";
-  const total = q.kind === "review" ? `확인 후 안내${fee ? ` (참고 ${fee})` : ""}`
+  const total = isG ? "단체 견적 · 확인 후 안내" : q.kind === "review" ? `확인 후 안내${fee ? ` (참고 ${fee})` : ""}`
     : isP ? fee + (stu ? " (학생가)" : "")
     : `디자인 기본비 ${fee}${stu ? " (학생가)" : ""} · 추가비 별도`;
-  return {type: TYPE[st.svc], typeLabel: isP ? svc.name : "의뢰 출력 · " + svc.name, name: isP ? st.model.name : (st.values.title || (st.values.desc || "").slice(0, 30) || svc.name),
+  return {type: TYPE[st.svc], typeLabel: isP || isG ? svc.name : "의뢰 출력 · " + svc.name, name: isP ? st.model.name : isG ? `단체 ${st.values.qty}개 · ${(st.values.desc || "").slice(0, 24)}` : (st.values.title || (st.values.desc || "").slice(0, 30) || svc.name),
     total, contact: c.phone, lkCode: makeCode(), student: !!stu, designFee: isP ? 0 : Math.round(q.before || 0),
     printMin: isP ? Math.round(FD.lastPrintMin || 0) : 0, weightG: isP && q.g ? +q.g.toFixed(1) : 0, mat: isP ? st.opts.mat : "", qty: isP ? st.opts.qty : (+st.values.qty || 1), sections: sec};
 }
@@ -206,19 +214,20 @@ FD.doneHTML = o => { const code = o.code || fullCode(o.no, o.lkCode), req = o.se
     <div class="pay"><small>${review ? "결제 금액" : req ? "지금 결제 (디자인 기본비)" : "스마트스토어 결제 금액"}</small><b>${review ? "확인 후 안내" : esc(won(o.quote.total || 0))}</b></div></div>
   <button class="fd-btn" type="button" onclick="FD.copy('FORMDOT 주문 코드 ${esc(code)}')">코드 복사</button>
   <p class="lv-note">이 코드 하나로 결제(스마트스토어 옵션)와 주문 조회를 해요. 캡처하거나 복사해 두세요. 판매자가 문자로도 보내 드려요.</p>
-  <ol class="fd-next">${req
+  ${FD.settings.smartstoreUrl && !review ? `<a class="fd-btn primary" href="${esc(FD.settings.smartstoreUrl)}" target="_blank" rel="noopener" style="margin-top:10px">스마트스토어에서 결제하기 →</a><p class="lv-note">수량 = 금액 ÷ 100 (예: ${won(o.quote.total || 0)} → ${Math.round((o.quote.total || 0) / 100)}개)</p>` : ""}
+  <ol class="fd-next">${review ? `<li>판매자가 내용을 확인해요</li><li>확정 금액을 문자로 알려 드려요</li><li>스마트스토어에서 결제하면 제작을 시작해요 — 옵션에 코드 <b>${esc(code)}</b></li>`
+    : req
     ? `<li>스마트스토어에서 <b>디자인 기본비 ${esc(won(o.quote.total || 0))}</b>을 결제해요 — 옵션에 코드 <b>${esc(code)}</b></li>
        <li>디자인을 시작해요. 작업 시간이 기본 1시간을 넘으면 <b>추가 비용</b>을 문자로 알려 드리고, 결제하면 마무리해요</li>
        <li>완성된 3D 파일을 보내 드려요</li>
        <li>출력이 필요하면 받은 파일로 홈에서 <b>'3D 파일이 있어요'</b> 또는 <b>⚡ 10초 주문</b>으로 출력을 주문해요</li>`
-    : review ? `<li>판매자가 내용을 확인해요</li><li>확정 금액을 문자로 알려 드려요</li><li>스마트스토어에서 결제하면 제작을 시작해요 — 옵션에 코드 <b>${esc(code)}</b></li>`
-    : `<li>스마트스토어에서 결제할 때 <b>옵션</b>에 코드 <b>${esc(code)}</b>를 적어 주세요</li><li>결제가 확인되면 제작을 시작해요</li><li>완료되면 발송하고 문자로 알려 드려요</li>`}</ol>
+    : `<li>스마트스토어에서 수량 <b>${Math.round((o.quote.total || 0) / 100)}개</b>(금액 ÷ 100)로 결제하고 <b>옵션</b>에 코드 <b>${esc(code)}</b>를 적어 주세요</li><li>결제가 확인되면 제작을 시작해요</li><li>완료되면 발송하고 문자로 알려 드려요</li>`}</ol>
   <div class="fd-done-sum">${esc(o.title || "")} · ${esc(o.totalText || "")}</div></div>`; };
 
 /* ---------- 주문 조회 (주문 코드 + 휴대폰 번호) ---------- */
 const ST = [["new", "스마트스토어 결제 대기중", "스마트스토어에서 결제해 주세요. 옵션에 주문 코드를 적어 주시면 바로 확인해요."],
   ["checked", "결제완료 · 요구사항 확인중", "결제가 확인됐어요. 요청하신 내용을 꼼꼼히 확인하고 있어요."],
-  ["making", "제작중", "지금 열심히 만들고 있어요."], ["done", "제작완료", "제작이 완료됐어요! 네이버쇼핑에서 배송 현황을 확인해 주세요."]];
+  ["making", "제작중", "지금 열심히 만들고 있어요."], ["done", "제작완료", "제작이 완료됐어요! 네이버쇼핑에서 배송 현황을 확인해 주세요. 출력 불량·배송 파손은 받은 날부터 7일 안에 사진과 함께 알려 주시면 1회 무료로 다시 만들어 드려요."]];
 FD.mountLookup = el => {
   el.innerHTML = `<form class="fd-lk" novalidate>
     <div class="fd-field"><label class="fd-label" for="lkCd">주문 코드</label><input class="fd-in" id="lkCd" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="예: 4821-KTP" style="text-transform:uppercase;letter-spacing:.1em"></div>
@@ -287,7 +296,7 @@ document.addEventListener("input", e => {
    ===================================================================== */
 const STATUS = [["new","💳 스마트스토어 결제 대기중"],["checked","✅ 결제완료 · 요구사항 확인중"],["making","🖨 제작중"],["done","📦 제작완료"]];
 const stLabel = s => (STATUS.find(x => x[0] === s) || STATUS[0])[1];
-const TYPE_LABEL = {file: "📦 3D 파일", sketch: "✏️ 손그림", idea: "💡 아이디어", modify: "🔧 모델 수정", pro: "📐 전문 모델링"};
+const TYPE_LABEL = {file: "📦 3D 파일", sketch: "✏️ 손그림", idea: "💡 아이디어", modify: "🔧 모델 수정", pro: "📐 전문 모델링", group: "👥 단체 제작"};
 const valsOf = x => x ? (Array.isArray(x) ? x : Object.values(x)) : [];
 const rowsOf = o => valsOf(o.sections).flatMap(s => valsOf(s.rows));
 const wonNum = s => +(String(s || "").match(/[\d,]+(?=원)/g) || ["0"]).slice(-1)[0].replace(/,/g, "");
@@ -313,7 +322,7 @@ function costHtml(mat, g, m, paid, design){
 }
 const SMS_TPL = [
   ["got", "접수 확인", o => `[FORMDOT] 주문 코드 ${codeOf(o)} 접수됐어요.\n진행 상황: ${SITE_URL} → 주문 조회 (코드 + 휴대폰 번호)`],
-  ["pay", "결제 안내", o => `[FORMDOT] ${codeOf(o)} 금액은 ${o.quote ? o.quote.total : o.total}이에요. 스마트스토어에서 결제할 때 옵션에 주문 코드 ${codeOf(o)}를 적어 주세요.`],
+  ["pay", "결제 안내", o => { const t0 = o.quote ? o.quote.total : o.total, n0 = Math.ceil(wonNum(t0) / 100), t = n0 ? t0 : "○○원", n = n0 || "○○"; return `[FORMDOT] ${codeOf(o)} 금액은 ${t}이에요. 스마트스토어 맞춤제작 결제 상품에서 수량 ${n}개(금액÷100)로 결제하고, 옵션에 주문 코드 ${codeOf(o)}를 적어 주세요.${FD.settings.smartstoreUrl ? "\n" + FD.settings.smartstoreUrl : ""}`; }],
   ["extra", "추가 비용 (의뢰)", o => `[FORMDOT] ${codeOf(o)} 디자인 작업이 길어져 추가 비용 ${o.quote ? o.quote.total : "○○원"}이 생겼어요. 스마트스토어에서 결제할 때 옵션에 ${codeOf(o)}-추가 라고 적어 주세요.`],
   ["file", "파일 전달 (의뢰)", o => `[FORMDOT] ${codeOf(o)} 완성된 3D 파일을 보내 드렸어요. 출력이 필요하면 ${SITE_URL} 에서 '3D 파일이 있어요' 또는 '10초 주문'으로 이 파일을 올려 주문해 주세요.`],
   ["making", "제작 시작", o => `[FORMDOT] ${codeOf(o)} 제작을 시작했어요. 완성되면 다시 알려 드릴게요.`],
@@ -517,6 +526,10 @@ function drawSettings(){
       ${f("st-baseMin", "기본에 포함된 시간", S.baseMin, "분", 10)}${f("st-stepMin", "초과 시 단위", S.stepMin, "분", 5)}${f("st-stepFee", "단위마다 추가 금액", S.stepFee, "원", 100)}</div>
     <div class="ad-card"><h3>⏱ 의뢰 예상 시간 기준</h3><p class="ad-note">손님 화면의 '예상 추가 비용'에 써요. 실제 청구는 작업 후 견적 계산기로 정해요.</p>${EST_ITEMS.map(([k, l]) => f("st-est-" + k, l, estNow(k), "분", 5)).join("")}</div>
     <div class="ad-card"><h3>🎓 학생 할인</h3>${f("st-stu", "할인율", Math.round(S.studentRate * 100), "%")}</div>
+    <div class="ad-card"><h3>🔗 링크</h3><p class="ad-note">비워 두면 그 버튼은 손님 화면에 안 나와요.</p>
+      <label class="ad-link">카카오톡 오픈채팅<input class="fd-in" id="st-kakao" type="url" value="${esc(S.kakaoUrl || "")}"></label>
+      <label class="ad-link">네이버 톡톡 주소<input class="fd-in" id="st-talk" type="url" placeholder="https://talk.naver.com/..." value="${esc(S.talkUrl || "")}"></label>
+      <label class="ad-link">스마트스토어 결제 상품 주소 (1개 = 100원)<input class="fd-in" id="st-store" type="url" placeholder="https://smartstore.naver.com/.../products/..." value="${esc(S.smartstoreUrl || "")}"></label></div>
     <div class="ad-save"><button class="fd-btn primary" id="stSave">저장하기</button><button class="fd-btn ghost" id="stReset">기본값으로</button><span class="ad-note" id="stMsg"></span></div>`;
   document.getElementById("stReset").onclick = () => {
     Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS.S)));
@@ -527,7 +540,9 @@ function drawSettings(){
     const v = id => +document.getElementById(id).value;
     const s = {filament: Object.fromEntries(FD.MATS.map(m => [m.v, v("st-fil-" + m.v)])), print: {perMin: v("st-perMin"), base: v("st-base"), margin: v("st-margin")},
       design: {sketch: v("st-sketch"), idea: v("st-idea"), modify: v("st-modify"), pro: v("st-pro"), baseMin: v("st-baseMin"), stepMin: Math.max(1, v("st-stepMin")), stepFee: v("st-stepFee")},
-      est: Object.fromEntries(EST_ITEMS.map(([k]) => [k, v("st-est-" + k)])), studentRate: Math.min(90, Math.max(0, v("st-stu"))) / 100};
+      est: Object.fromEntries(EST_ITEMS.map(([k]) => [k, v("st-est-" + k)])), studentRate: Math.min(90, Math.max(0, v("st-stu"))) / 100,
+      contact: {kakao: document.getElementById("st-kakao").value.trim(), talk: document.getElementById("st-talk").value.trim(), store: document.getElementById("st-store").value.trim()}};
+    if (Object.values(s.contact).some(u => u && !/^https:\/\//.test(u))){ document.getElementById("stMsg").textContent = "링크는 https:// 로 시작해야 해요."; return; }
     const m = document.getElementById("stMsg"); m.textContent = "저장 중…";
     try{ const {db, D} = await fb(); await D.set(D.ref(db, "site/settings"), s); applySettings(s); m.textContent = "저장했어요. 손님 화면에 바로 적용돼요."; FD.toast("💰 가격 설정을 저장했어요"); }
     catch(err){ m.textContent = "저장 실패: " + (err.code || err.message); }

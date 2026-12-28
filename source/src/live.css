@@ -1,17 +1,17 @@
 /* ===== 운영 테마: 블랙 + 코발트 블루 ===== */
 :root{--fd-bg:#0b0c0e;--fd-surface:#15171b;--fd-surface2:#111317;--fd-line:#262a31;--fd-text:#f4f6fa;--fd-muted:#9aa1ad;
-  --fd-accent:#1f5fff;--fd-accent-text:#6f9bff;--fd-accent-soft:rgba(31,95,255,.14);--fd-warn:#f2b84b;--fd-warn-soft:rgba(242,184,75,.12);--fd-ok:#3ccf7f;--fd-bad:#ff6b6b}
+  --fd-accent:#2962FF;--fd-accent-text:#5C8BFF;--fd-accent-soft:rgba(41,98,255,.14);--fd-warn:#f2b84b;--fd-warn-soft:rgba(242,184,75,.12);--fd-ok:#3ccf7f;--fd-bad:#ff6b6b}
 body{background:var(--fd-bg);color:var(--fd-text)}
 .fd-logo-sym,.fd-logo{color:#f7f8fa}
 .top .r a:hover{background:var(--fd-surface);color:var(--fd-text)}
 .top .r a.kk{color:#fee500}
 .hello .bubble,.hint-cards div,.pf,.faq details,.choice,.fd-opt,.icon-btn,.fd-mat{background:var(--fd-surface);border-color:var(--fd-line);color:var(--fd-text)}
-.hello .bubble{box-shadow:0 8px 30px rgba(31,95,255,.12)}
+.hello .bubble{box-shadow:0 8px 30px rgba(41,98,255,.12)}
 .hello h1{background:linear-gradient(180deg,#fff,#c9d6ff);-webkit-background-clip:text;background-clip:text;color:transparent}
 .hint-cards b{color:var(--fd-accent-text)}
 .q-top{background:rgba(11,12,14,.92)}.q-top .bar{background:#22262d}
 .choice.on,.fd-opt.on,.fd-mat.on{border-color:var(--fd-accent);background:var(--fd-accent-soft)}
-.fd-btn.primary{background:linear-gradient(180deg,#2b6bff,#1450f0);border-color:#1f5fff;box-shadow:0 8px 24px rgba(31,95,255,.28)}
+.fd-btn.primary{background:linear-gradient(180deg,#3a6fff,#2050e8);border-color:#2962FF;box-shadow:0 8px 24px rgba(41,98,255,.28)}
 .fd-btn.kakao{background:#fee500;color:#191919;border-color:#fee500}
 .fd-adv{background:var(--fd-surface)!important;border-color:var(--fd-line)!important;color:var(--fd-text)}
 .fd-toast{background:#f4f6fa;color:#111}
@@ -67,3 +67,17 @@ input,select,textarea{color-scheme:dark}
 .fd-quote.review{background:rgba(242,184,75,.08);border-color:#7a6020}
 .q .fd-opt.on{background:var(--fd-accent-soft);border-color:var(--fd-accent)}
 .fd-drop b{color:var(--fd-text)}
+.fd-btn.talk{background:#03C75A;border-color:#03C75A;color:#fff}.fd-btn .tt{font:900 15px/1 var(--fd-font);background:#fff;color:#03C75A;border-radius:5px;padding:2px 5px}
+.ad-link{display:grid;gap:4px;font-size:13px;color:var(--fd-muted);margin:8px 0}
+/* 로고 글자: FORMDOT. (마침표만 파랑) */
+.fd-logo-word{width:auto!important;font:900 1.25em/1 var(--fd-font);letter-spacing:.08em;color:inherit;white-space:nowrap}
+.fd-logo-word i{font-style:normal;color:var(--fd-accent)}
+.top .fd-logo{gap:.45em}
+/* 파일 검사 리포트 */
+.fd-check{margin-top:12px;border:1px solid var(--fd-line);border-radius:16px;overflow:hidden;background:var(--fd-surface)}
+.fd-check-h{padding:11px 14px;font-weight:700;font-size:14px;background:var(--fd-surface2);border-bottom:1px solid var(--fd-line)}.fd-check-h small{color:var(--fd-muted);font-weight:500;margin-left:6px}
+.fd-check table{width:100%;border-collapse:collapse;font-size:13.5px}.fd-check td{padding:9px 14px;border-top:1px solid var(--fd-line)}.fd-check tr:first-child td{border-top:0}
+.fd-check td small{color:var(--fd-muted);font-size:12px}.fd-check td:last-child{text-align:right;font-weight:700;white-space:nowrap}
+.fd-check td.ok{color:var(--fd-ok)}.fd-check td.warn{color:var(--fd-warn)}
+.fd-check-n{margin:0;padding:10px 14px 12px 30px;font-size:13px;color:var(--fd-muted);line-height:1.6;border-top:1px solid var(--fd-line)}
+p.fd-check-n{padding-left:14px}
